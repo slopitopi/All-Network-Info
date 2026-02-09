@@ -1,0 +1,549 @@
+﻿Klient:
+ try
+ {
+     //Port och adress
+     int port = 8001;
+     string address = "127.0.0.1";
+
+     //Anslut till servern
+     Console.WriteLine("Ansluter...");
+
+     TcpClient tcpClient = new TcpClient();
+     tcpClient.Connect(address, port);
+
+     Console.WriteLine("Ansluten!");
+
+     //Skriv in meddelande att skicka
+     Console.Write("Skriv in ditt meddelande: ");
+     string message = Console.ReadLine();
+
+
+     //Konvertera meddelande till ASCII-bytes
+     Byte[] bMessage = System.Text.Encoding.ASCII.GetBytes(message);
+
+     //Skicka iväg meddelande
+     Console.WriteLine("Skickar...");
+     NetworkStream tcpStream = tcpClient.GetStream();
+     tcpStream.Write(bMessage, 0, bMessage.Length);
+     Console.WriteLine("Skickat!");
+     tcpClient.Close();
+ }
+ catch (Exception e)
+ {
+     Console.WriteLine("Error: " + e.Message);
+ }
+
+ //Förhindra konsolen från att stängas
+
+ Console.ReadKey();
+
+========================================================================
+
+Server:
+
+
+
+            //Skapa ett TcpListener-object, börja lyssna och vänta på anslutning
+            int port = 8001;
+            IPAddress myIp = IPAddress.Parse("127.0.0.1");
+            TcpListener tcpListener = new TcpListener(myIp, port);
+            tcpListener.Start();
+
+
+            //Någon försöker ansluta. Acceptera anslutningen
+            Console.WriteLine("Väntar på anslutning...");
+            Socket socket = tcpListener.AcceptSocket();
+            Console.WriteLine("Anslutnig accepterad från " + socket.RemoteEndPoint);
+
+
+            //Tag emot meddelandet
+            Byte[] bMessage = new Byte[256];
+            int messageSize = socket.Receive(bMessage);
+            Console.WriteLine("Meddelandet mottogs");
+
+
+
+            //Konvertera meddelandet till en string-variabel och skriv ut
+            string message = "";
+            foreach (char character in bMessage)
+            {
+                message += character;
+            }
+            Console.WriteLine("Meddelande: " + message);
+
+
+            //Stäng anslutningen till just den här klienten
+            socket.Close();
+
+            //Sluta lyssna efter trafik
+            tcpListener.Stop();
+
+            //Förhindra konsolen från att stängas
+
+
+            Console.ReadKey();
+
+
+--------PROTOCOL FLOW----------
+Server starts first and begins listening on port 8001
+
+Client connects to server at 127.0.0.1:8001
+
+Client sends ASCII-encoded message
+
+Server receives and decodes the message
+
+Connection closes after single message exchange
+
+----------------------------------
+
+
+================================================================================================================================================
+================================================================================================================================================
+================================================================================================================================================
+================================================================================================================================================
+
+The server currently handles only one connection and then terminates. For multiple clients, it would need a loop to continue accepting connections.
+
+---FIX---
+
+---Option 1: Simple Loop (Handles one client at a time)---
+
+// Start listener
+int port = 8001;
+IPAddress myIp = IPAddress.Parse("127.0.0.1");
+TcpListener tcpListener = new TcpListener(myIp, port);
+tcpListener.Start();
+
+Console.WriteLine("Server started. Press Ctrl+C to stop.");
+
+// Keep server running forever
+while (true)
+{
+    Console.WriteLine("\nWaiting for connection...");
+    
+    // Accept a client connection
+    Socket socket = tcpListener.AcceptSocket();
+    Console.WriteLine("Connection accepted from " + socket.RemoteEndPoint);
+
+    // Handle the client in the same thread
+    Byte[] bMessage = new Byte[256];
+    int messageSize = socket.Receive(bMessage);
+    
+    // Convert and display message
+    string message = Encoding.ASCII.GetString(bMessage, 0, messageSize);
+    Console.WriteLine($"Message from {socket.RemoteEndPoint}: {message}");
+    
+    // Close connection for this client
+    socket.Close();
+    Console.WriteLine($"Connection closed for {socket.RemoteEndPoint}");
+}
+
+// Note: This will run forever until manually stopped
+// Each client must wait for previous client to finish
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+---Option 3: Async/Await (Modern approach, better performance)---
+
+
+using System.Threading.Tasks;
+
+// Start listener
+int port = 8001;
+IPAddress myIp = IPAddress.Parse("127.0.0.1");
+TcpListener tcpListener = new TcpListener(myIp, port);
+tcpListener.Start();
+
+Console.WriteLine("Server started. Press Ctrl+C to stop.");
+
+// Accept clients asynchronously
+while (true)
+{
+    TcpClient client = await tcpListener.AcceptTcpClientAsync();
+    Console.WriteLine($"Client connected from {client.Client.RemoteEndPoint}");
+    
+    // Handle client without blocking
+    _ = Task.Run(() => HandleClientAsync(client));
+}
+
+// Async client handler
+static async Task HandleClientAsync(TcpClient client)
+{
+    try
+    {
+        using (client)
+        using (NetworkStream stream = client.GetStream())
+        {
+            byte[] buffer = new byte[1024];
+            int bytesRead = await stream.ReadAsync(buffer, 0, buffer.Length);
+            
+            string message = Encoding.ASCII.GetString(buffer, 0, bytesRead);
+            Console.WriteLine($"Received: {message}");
+            
+            // Send response back
+            string response = $"Server received at {DateTime.Now}: {message}";
+            byte[] responseBytes = Encoding.ASCII.GetBytes(response);
+            await stream.WriteAsync(responseBytes, 0, responseBytes.Length);
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"Error handling client: {ex.Message}");
+    }
+    finally
+    {
+        Console.WriteLine("Client disconnected");
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+---Option 5: Full Multi-Client Example with Client Improvements
+Modified Client (can send multiple messages):---
+
+
+try
+{
+    int port = 8001;
+    string address = "127.0.0.1";
+    
+    TcpClient tcpClient = new TcpClient();
+    tcpClient.Connect(address, port);
+    NetworkStream stream = tcpClient.GetStream();
+    
+    Console.WriteLine("Connected! Type 'exit' to quit.");
+    
+    while (true)
+    {
+        Console.Write("Message: ");
+        string message = Console.ReadLine();
+        
+        if (message.ToLower() == "exit")
+            break;
+            
+        Byte[] bMessage = Encoding.ASCII.GetBytes(message);
+        stream.Write(bMessage, 0, bMessage.Length);
+        
+        // Optional: Wait for server response
+        byte[] buffer = new byte[1024];
+        int bytesRead = stream.Read(buffer, 0, buffer.Length);
+        string response = Encoding.ASCII.GetString(buffer, 0, bytesRead);
+        Console.WriteLine($"Server: {response}");
+    }
+    
+    tcpClient.Close();
+}
+catch (Exception e)
+{
+    Console.WriteLine("Error: " + e.Message);
+}
+
+================================================================================================================================================================================================================================================================================================
+========================================================================================================================================================================================================================
+========================================================================================================================================================================================================================
+
+Server Template (Single Client):
+using System;
+using System.Net;
+using System.Net.Sockets;
+
+class SimpleServer
+{
+    static void Main()
+    {
+        int port = 8001;
+        TcpListener listener = new TcpListener(IPAddress.Any, port);
+        listener.Start();
+        
+        Console.WriteLine($"Server started on port {port}");
+        Console.WriteLine("Waiting for client...");
+        
+        TcpClient client = listener.AcceptTcpClient();
+        Console.WriteLine("Client connected!");
+        
+        // Your server logic here
+        ServerLogic(client);
+        
+        client.Close();
+        listener.Stop();
+        Console.WriteLine("Server stopped.");
+    }
+    
+    static void ServerLogic(TcpClient client)
+    {
+        NetworkStream stream = client.GetStream();
+        byte[] buffer = new byte[1024];
+        
+        while (client.Connected)
+        {
+            // Receive from client
+            int bytesRead = stream.Read(buffer, 0, buffer.Length);
+            if (bytesRead == 0) break;
+            
+            string message = System.Text.Encoding.ASCII.GetString(buffer, 0, bytesRead);
+            
+            // Process message
+            string response = ProcessMessage(message);
+            
+            // Send response
+            byte[] responseBytes = System.Text.Encoding.ASCII.GetBytes(response);
+            stream.Write(responseBytes, 0, responseBytes.Length);
+        }
+    }
+    
+    // Customize this method for your application
+    static string ProcessMessage(string message)
+    {
+        return $"Server received: {message}";
+    }
+}
+
+
+
+
+
+
+
+
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+----Template 1: Basic Interactive Server (Copy-Paste Ready)--------
+
+using System;
+using System.Net;
+using System.Net.Sockets;
+
+/* ===========================================
+   SERVER TEMPLATE - CUSTOMIZE THESE SECTIONS
+   =========================================== */
+
+class MyServer
+{
+    // === CONFIGURATION ===
+    static int PORT = 8001;
+    static string GREETING = "Welcome! Server is ready.\n";
+    
+    // === APPLICATION STATE ===
+    static int counter = 0;  // Example: track something
+    
+    static void Main()
+    {
+        // === START SERVER ===
+        TcpListener server = new TcpListener(IPAddress.Any, PORT);
+        server.Start();
+        Console.WriteLine($"Server listening on port {PORT}");
+        
+        // === ACCEPT CLIENT ===
+        TcpClient client = server.AcceptTcpClient();
+        Console.WriteLine("Client connected.");
+        
+        // === INITIALIZE ===
+        NetworkStream stream = client.GetStream();
+        
+        // Send greeting
+        SendMessage(stream, GREETING);
+        
+        // === MAIN LOOP ===
+        try
+        {
+            while (client.Connected)
+            {
+                // 1. Receive message from client
+                string clientMessage = ReceiveMessage(stream);
+                if (clientMessage == null) break;
+                
+                // 2. Process the message
+                string response = HandleClientMessage(clientMessage);
+                
+                // 3. Send response back
+                SendMessage(stream, response);
+            }
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"Error: {e.Message}");
+        }
+        
+        // === CLEANUP ===
+        client.Close();
+        server.Stop();
+        Console.WriteLine("Server stopped.");
+    }
+    
+    // === CUSTOMIZE THIS METHOD ===
+    static string HandleClientMessage(string message)
+    {
+        // Example: Simple command processor
+        switch (message.ToUpper())
+        {
+            case "HELLO":
+                return "Hello from server!";
+                
+            case "COUNT":
+                counter++;
+                return $"Counter: {counter}";
+                
+            case "RESET":
+                counter = 0;
+                return "Counter reset to 0";
+                
+            case "TIME":
+                return $"Server time: {DateTime.Now}";
+                
+            case "QUIT":
+                return "GOODBYE";
+                
+            default:
+                return $"Echo: {message}";
+        }
+    }
+    
+    // === HELPER METHODS (Usually don't need to change) ===
+    static void SendMessage(NetworkStream stream, string message)
+    {
+        byte[] bytes = System.Text.Encoding.ASCII.GetBytes(message);
+        stream.Write(bytes, 0, bytes.Length);
+    }
+    
+    static string ReceiveMessage(NetworkStream stream)
+    {
+        byte[] buffer = new byte[1024];
+        int bytesRead = stream.Read(buffer, 0, buffer.Length);
+        if (bytesRead == 0) return null;
+        return System.Text.Encoding.ASCII.GetString(buffer, 0, bytesRead);
+    }
+}
+
+-----------------------------------------------
+Template 3: Generic Arrow Key Client
+
+
+using System;
+using System.Net.Sockets;
+
+/* ===========================================
+   GENERIC ARROW KEY CLIENT
+   =========================================== */
+
+class ArrowKeyClient
+{
+    // === CONFIGURATION ===
+    static string SERVER_IP = "127.0.0.1";
+    static int PORT = 8001;
+    
+    static void Main()
+    {
+        try
+        {
+            // Connect to server
+            TcpClient client = new TcpClient();
+            client.Connect(SERVER_IP, PORT);
+            NetworkStream stream = client.GetStream();
+            
+            Console.WriteLine($"Connected to {SERVER_IP}:{PORT}");
+            
+            // Get initial message from server
+            Console.WriteLine(Receive(stream));
+            
+            Console.WriteLine("\n=== CONTROLS ===");
+            Console.WriteLine("Arrow Keys: Control server");
+            Console.WriteLine("R: Reset");
+            Console.WriteLine("Q: Quit");
+            Console.WriteLine("===============\n");
+            
+            // Main input loop
+            bool running = true;
+            while (running)
+            {
+                if (Console.KeyAvailable)
+                {
+                    var key = Console.ReadKey(true);
+                    string command = KeyToCommand(key);
+                    
+                    if (command != null)
+                    {
+                        Send(stream, command);
+                        
+                        if (command == "Q") 
+                        {
+                            running = false;
+                            Thread.Sleep(100);
+                        }
+                        else
+                        {
+                            string response = Receive(stream);
+                            Console.WriteLine(response);
+                        }
+                    }
+                }
+                
+                System.Threading.Thread.Sleep(50); // Prevent CPU overload
+            }
+            
+            client.Close();
+            Console.WriteLine("Disconnected.");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"Error: {e.Message}");
+        }
+    }
+    
+    // === CUSTOMIZE KEY MAPPING ===
+    static string KeyToCommand(ConsoleKeyInfo key)
+    {
+        switch (key.Key)
+        {
+            case ConsoleKey.UpArrow: return "UP";
+            case ConsoleKey.DownArrow: return "DOWN";
+            case ConsoleKey.LeftArrow: return "LEFT";
+            case ConsoleKey.RightArrow: return "RIGHT";
+            case ConsoleKey.R: return "R";
+            case ConsoleKey.Q: return "Q";
+            default: return null;
+        }
+    }
+    
+    // === HELPER METHODS ===
+    static void Send(NetworkStream stream, string message)
+    {
+        byte[] bytes = System.Text.Encoding.ASCII.GetBytes(message + "\n");
+        stream.Write(bytes, 0, bytes.Length);
+    }
+    
+    static string Receive(NetworkStream stream)
+    {
+        byte[] buffer = new byte[1024];
+        int bytesRead = stream.Read(buffer, 0, buffer.Length);
+        return System.Text.Encoding.ASCII.GetString(buffer, 0, bytesRead);
+    }
+}
+
+
+--------------------------------
